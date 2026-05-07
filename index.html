@@ -1,0 +1,1278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2020 Consortium SL Ltd — Smallholder Farmer Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  #farmMap { height: 460px; width: 100%; border-radius: 12px; z-index: 1; }
+  .map-legend-panel {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 16px;
+    font-size: 0.8rem;
+    line-height: 1.8;
+    box-shadow: 0 2px 8px rgba(61,43,31,0.08);
+  }
+  .map-legend-panel .leg-row { display: flex; align-items: center; gap: 8px; }
+  .map-legend-panel .leg-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 0 1px rgba(0,0,0,0.15); flex-shrink:0; }
+  .crop-btn {
+    padding: 5px 13px;
+    border-radius: 20px;
+    border: 1.5px solid var(--border);
+    background: white;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 0.77rem;
+    cursor: pointer;
+    color: var(--muted);
+    transition: all 0.18s;
+  }
+  .crop-btn:hover { border-color: var(--harvest); color: var(--harvest); }
+  .crop-btn.active { background: var(--soil); color: white; border-color: var(--soil); font-weight: 600; }
+  .leaflet-popup-content b { font-family: 'Syne', sans-serif; color: #3d2b1f; }
+  .map-stats-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+  .map-stat { background: var(--cream); border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; font-size: 0.78rem; color: var(--muted); }
+  .map-stat strong { display: block; font-family: 'Syne', sans-serif; font-size: 1.1rem; color: var(--soil); }
+</style>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&display=swap');
+
+  :root {
+    --soil: #3d2b1f;
+    --soil-light: #5c3d2e;
+    --harvest: #c8872a;
+    --harvest-light: #e8a94d;
+    --leaf: #4a7c59;
+    --leaf-light: #68a57b;
+    --sky: #d4e8f0;
+    --cream: #fdf6ec;
+    --text: #1a1208;
+    --muted: #6b5c4e;
+    --card-bg: #ffffff;
+    --border: #e8d9c8;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--cream);
+    color: var(--text);
+    min-height: 100vh;
+  }
+
+  /* ── HEADER ── */
+  header {
+    background: var(--soil);
+    padding: 0;
+    overflow: hidden;
+    position: relative;
+  }
+  .header-inner {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 40px 40px 32px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+  }
+  .header-grain {
+    position: absolute; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+  }
+  .header-accent {
+    position: absolute; bottom: 0; left: 0; right: 0; height: 4px;
+    background: linear-gradient(90deg, var(--harvest), var(--leaf), var(--harvest-light));
+  }
+  .header-title h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(1.6rem, 3vw, 2.4rem);
+    font-weight: 800;
+    color: var(--cream);
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  .header-title h1 span { color: var(--harvest-light); }
+  .header-title p {
+    margin-top: 8px;
+    color: rgba(253,246,236,0.6);
+    font-size: 0.88rem;
+    font-weight: 300;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .header-stats {
+    display: flex; gap: 32px;
+  }
+  .hstat {
+    text-align: right;
+  }
+  .hstat .num {
+    font-family: 'Syne', sans-serif;
+    font-size: 2rem;
+    font-weight: 800;
+    color: var(--harvest-light);
+    line-height: 1;
+  }
+  .hstat .label {
+    font-size: 0.72rem;
+    color: rgba(253,246,236,0.55);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-top: 4px;
+  }
+
+  /* ── NAV TABS ── */
+  .nav-bar {
+    background: var(--soil-light);
+    border-bottom: 1px solid rgba(200,135,42,0.3);
+  }
+  .nav-bar-inner {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 0 40px;
+    display: flex; gap: 0;
+  }
+  .tab {
+    padding: 14px 22px;
+    font-family: 'Syne', sans-serif;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: rgba(253,246,236,0.5);
+    cursor: pointer;
+    border-bottom: 3px solid transparent;
+    transition: all 0.2s;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .tab:hover { color: var(--harvest-light); }
+  .tab.active {
+    color: var(--harvest-light);
+    border-bottom-color: var(--harvest);
+  }
+
+  /* ── MAIN ── */
+  main {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 36px 40px;
+  }
+
+  .section { display: none; }
+  .section.active { display: block; }
+
+  /* ── SECTION TITLE ── */
+  .section-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: var(--soil);
+    margin-bottom: 24px;
+    padding-bottom: 12px;
+    border-bottom: 2px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .section-title .icon {
+    width: 32px; height: 32px;
+    background: var(--harvest);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1rem;
+  }
+
+  /* ── GRID ── */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 24px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+  .col-span-2 { grid-column: span 2; }
+  .col-span-3 { grid-column: span 3; }
+
+  /* ── CARD ── */
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    box-shadow: 0 2px 8px rgba(61,43,31,0.06);
+  }
+  .card-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    margin-bottom: 16px;
+  }
+
+  /* ── KPI CARDS ── */
+  .kpi-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 22px;
+    position: relative;
+    overflow: hidden;
+  }
+  .kpi-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0;
+    width: 4px; height: 100%;
+    background: var(--harvest);
+  }
+  .kpi-card.green::before { background: var(--leaf); }
+  .kpi-card.sky::before { background: #5b9ecf; }
+  .kpi-card .kpi-icon {
+    font-size: 1.5rem;
+    margin-bottom: 10px;
+  }
+  .kpi-card .kpi-val {
+    font-family: 'Syne', sans-serif;
+    font-size: 2rem;
+    font-weight: 800;
+    color: var(--soil);
+    line-height: 1;
+  }
+  .kpi-card .kpi-label {
+    font-size: 0.82rem;
+    color: var(--muted);
+    margin-top: 5px;
+  }
+  .kpi-card .kpi-sub {
+    font-size: 0.72rem;
+    color: var(--harvest);
+    font-weight: 500;
+    margin-top: 4px;
+  }
+
+  /* ── BAR (inline) ── */
+  .bar-list { display: flex; flex-direction: column; gap: 10px; }
+  .bar-item {}
+  .bar-header { display: flex; justify-content: space-between; margin-bottom: 4px; }
+  .bar-label { font-size: 0.82rem; color: var(--text); }
+  .bar-val { font-size: 0.82rem; font-weight: 600; color: var(--soil); }
+  .bar-track {
+    height: 8px;
+    background: var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 4px;
+    background: var(--harvest);
+    transition: width 0.8s ease;
+  }
+  .bar-fill.green { background: var(--leaf); }
+  .bar-fill.blue { background: #5b9ecf; }
+  .bar-fill.rust { background: #b05a2f; }
+
+  /* ── DONUT LEGEND ── */
+  .chart-wrap {
+    position: relative;
+    display: flex; align-items: center; gap: 20px;
+    flex-wrap: wrap;
+  }
+  .chart-wrap canvas { max-height: 180px; }
+  .legend { display: flex; flex-direction: column; gap: 7px; }
+  .legend-item { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+  /* ── YES/NO PILL ── */
+  .yn-row { display: flex; flex-direction: column; gap: 12px; }
+  .yn-item {}
+  .yn-label { font-size: 0.82rem; color: var(--muted); margin-bottom: 5px; }
+  .yn-bars { display: flex; height: 22px; border-radius: 6px; overflow: hidden; }
+  .yn-yes { background: var(--leaf); display: flex; align-items: center; justify-content: center; font-size: 0.7rem; color: white; font-weight: 600; transition: width 0.8s ease; }
+  .yn-no { background: var(--border); flex: 1; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; color: var(--muted); font-weight: 600; }
+
+  /* ── TABLE ── */
+  table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+  th { text-align: left; padding: 9px 12px; font-family: 'Syne', sans-serif; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); border-bottom: 2px solid var(--border); }
+  td { padding: 9px 12px; border-bottom: 1px solid var(--border); color: var(--text); }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--cream); }
+  .badge {
+    display: inline-block; padding: 2px 9px; border-radius: 20px;
+    font-size: 0.7rem; font-weight: 600;
+  }
+  .badge-yes { background: #e8f5ee; color: var(--leaf); }
+  .badge-no { background: #f5ece8; color: #b05a2f; }
+  .badge-partial { background: #fdf0dc; color: var(--harvest); }
+
+  /* ── MAP PLACEHOLDER ── */
+  .map-card {
+    background: linear-gradient(135deg, #e8f2d8 0%, #d4e8f0 100%);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    position: relative;
+    overflow: hidden;
+    min-height: 260px;
+    display: flex; flex-direction: column; justify-content: flex-end;
+  }
+  .map-dots {
+    position: absolute; inset: 0;
+  }
+  .map-dot {
+    position: absolute;
+    width: 10px; height: 10px;
+    background: var(--harvest);
+    border-radius: 50%;
+    border: 2px solid white;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.4); opacity: 0.7; }
+  }
+  .map-district-label {
+    font-family: 'Syne', sans-serif;
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--soil);
+    background: rgba(255,255,255,0.75);
+    padding: 3px 8px;
+    border-radius: 4px;
+    position: absolute;
+  }
+
+  /* ── ALERT/INFO BOX ── */
+  .info-box {
+    background: #fdf0dc;
+    border-left: 4px solid var(--harvest);
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-size: 0.82rem;
+    color: var(--soil);
+    margin-top: 16px;
+  }
+
+  /* ── SPACING ── */
+  .mb-24 { margin-bottom: 24px; }
+  .mb-16 { margin-bottom: 16px; }
+
+  /* ── FOOTER ── */
+  footer {
+    text-align: center;
+    padding: 24px 40px;
+    font-size: 0.75rem;
+    color: var(--muted);
+    border-top: 1px solid var(--border);
+    margin-top: 24px;
+  }
+
+  @media (max-width: 900px) {
+    main, .nav-bar-inner, .header-inner { padding-left: 16px; padding-right: 16px; }
+    .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    .col-span-2, .col-span-3 { grid-column: span 1; }
+    .header-stats { gap: 16px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-grain"></div>
+  <div class="header-inner">
+    <div class="header-title">
+      <h1>2020 Consortium SL Ltd<br><span>Smallholder Farmer</span> Survey</h1>
+      <p>Port Loko &amp; Tonkolili Districts · Sierra Leone · Oct 2025 – May 2026</p>
+    </div>
+    <div class="header-stats">
+      <div class="hstat">
+        <div class="num">92</div>
+        <div class="label">Farmers Surveyed</div>
+      </div>
+      <div class="hstat">
+        <div class="num">2</div>
+        <div class="label">Districts</div>
+      </div>
+      <div class="hstat">
+        <div class="num">93.5%</div>
+        <div class="label">Cassava Growers</div>
+      </div>
+    </div>
+  </div>
+  <div class="header-accent"></div>
+</header>
+
+<div class="nav-bar">
+  <div class="nav-bar-inner">
+    <div class="tab active" onclick="showSection('overview', this)">📊 Overview</div>
+    <div class="tab" onclick="showSection('demographics', this)">👥 Demographics</div>
+    <div class="tab" onclick="showSection('farming', this)">🌾 Farming</div>
+    <div class="tab" onclick="showSection('finance', this)">💰 Finance &amp; Market</div>
+    <div class="tab" onclick="showSection('support', this)">🤝 Support &amp; ICT</div>
+  </div>
+</div>
+
+<main>
+
+<!-- ═══════════════════════════════════
+     OVERVIEW SECTION
+════════════════════════════════════ -->
+<section id="overview" class="section active">
+  <h2 class="section-title"><span class="icon">📊</span>Survey Overview</h2>
+
+  <div class="grid-4 mb-24">
+    <div class="kpi-card">
+      <div class="kpi-icon">👩‍🌾</div>
+      <div class="kpi-val">82.6%</div>
+      <div class="kpi-label">Male Farmers</div>
+      <div class="kpi-sub">76 of 92 respondents</div>
+    </div>
+    <div class="kpi-card green">
+      <div class="kpi-icon">🌱</div>
+      <div class="kpi-val">68.5%</div>
+      <div class="kpi-label">Illiteracy Rate</div>
+      <div class="kpi-sub">Key capacity gap</div>
+    </div>
+    <div class="kpi-card sky">
+      <div class="kpi-icon">🗺️</div>
+      <div class="kpi-val">85.9%</div>
+      <div class="kpi-label">Port Loko District</div>
+      <div class="kpi-sub">79 respondents</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-icon">📱</div>
+      <div class="kpi-val">96.7%</div>
+      <div class="kpi-label">Platform Willing</div>
+      <div class="kpi-sub">Ready for digital market</div>
+    </div>
+  </div>
+
+  <div class="grid-2 mb-24">
+    <!-- Geographic distribution -->
+    <div class="card">
+      <div class="card-title">District Distribution</div>
+      <div class="bar-list">
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Northwestern — Port Loko</span><span class="bar-val">79 (85.9%)</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:85.9%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Northern — Tonkolili</span><span class="bar-val">12 (13.0%)</span></div>
+          <div class="bar-track"><div class="bar-fill blue" style="width:13.0%"></div></div>
+        </div>
+      </div>
+      <div class="info-box" style="margin-top:20px;">📍 GPS coordinates captured for 90 of 92 farms. Port Loko farms span Marampa Masimera (49) and Koya chiefdoms (28). Tonkolili: Yoni Mabanta (11) and Yoni Mamailla (1). 1 farm in Moyamba (Ribbi Bradford).</div>
+    </div>
+
+    <!-- Years in farming -->
+    <div class="card">
+      <div class="card-title">Farming Experience</div>
+      <div class="bar-list">
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">More than 10 years</span><span class="bar-val">68 (73.9%)</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:74.1%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">4 to 7 years</span><span class="bar-val">15 (16.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill green" style="width:17.2%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">1 to 3 years</span><span class="bar-val">3 (3.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill blue" style="width:5.2%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">8 to 10 years</span><span class="bar-val">4 (4.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill rust" style="width:3.4%"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Farm Location Map -->
+  <div class="card mb-24">
+    <div class="card-title">📍 Farm Location Map — 56 GPS-Recorded Farms · Colour-coded by Commodity</div>
+
+    <!-- Filter buttons -->
+    <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px;" id="cropFilterBtns">
+      <button class="crop-btn active" data-crop="all" onclick="filterCrop('all',this)">🌍 All Farms (56)</button>
+      <button class="crop-btn" data-crop="Cassava" onclick="filterCrop('Cassava',this)">🟠 Cassava (55)</button>
+      <button class="crop-btn" data-crop="Rice" onclick="filterCrop('Rice',this)">🟢 Rice (17)</button>
+      <button class="crop-btn" data-crop="Groundnuts" onclick="filterCrop('Groundnuts',this)">🟤 Groundnuts (8)</button>
+      <button class="crop-btn" data-crop="Maize/Corn" onclick="filterCrop('Maize/Corn',this)">🟡 Maize/Corn (3)</button>
+      <button class="crop-btn" data-crop="Benni (Sesame)" onclick="filterCrop('Benni (Sesame)',this)">🟣 Benni/Sesame (4)</button>
+      <button class="crop-btn" data-crop="Sweet Potato" onclick="filterCrop('Sweet Potato',this)">🔴 Sweet Potato (3)</button>
+      <button class="crop-btn" data-crop="Onions" onclick="filterCrop('Onions',this)">🔵 Onions (1)</button>
+      <button class="crop-btn" data-crop="Tomatoes" onclick="filterCrop('Tomatoes',this)" style="background:#d94f4f22; border-color:#d94f4f;">🍅 Tomatoes (1)</button>
+      <button class="crop-btn" data-crop="Pepper" onclick="filterCrop('Pepper',this)" style="background:#c44b8a22; border-color:#c44b8a;">🌶️ Pepper (2)</button>
+    </div>
+
+    <div style="display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap;">
+      <div style="flex:1; min-width:260px;">
+        <div id="farmMap"></div>
+        <div class="map-stats-row">
+          <div class="map-stat"><strong>90</strong>GPS Farms Mapped</div>
+          <div class="map-stat"><strong>3</strong>Districts</div>
+          <div class="map-stat"><strong>5</strong>Chiefdoms</div>
+          <div class="map-stat"><strong>9</strong>Commodities</div>
+        </div>
+      </div>
+      <div class="map-legend-panel" style="min-width:190px;">
+        <div style="font-family:'Syne',sans-serif; font-size:0.72rem; text-transform:uppercase; letter-spacing:0.07em; color:var(--muted); margin-bottom:10px;">Commodity Colours</div>
+        <div class="leg-row"><div class="leg-dot" style="background:#c8872a;"></div> Cassava</div>
+        <div class="leg-row"><div class="leg-dot" style="background:#4a7c59;"></div> Rice</div>
+        <div class="leg-row"><div class="leg-dot" style="background:#b05a2f;"></div> Groundnuts</div>
+        <div class="leg-row"><div class="leg-dot" style="background:#d4b800;"></div> Maize/Corn</div>
+        <div class="leg-row"><div class="leg-dot" style="background:#8b6ba8;"></div> Benni (Sesame)</div>
+        <div class="leg-row"><div class="leg-dot" style="background:#e87d4d;"></div> Sweet Potato</div>
+        <div class="leg-row"><div class="leg-dot" style="background:#5b9ecf;"></div> Onions</div>
+        <div class="leg-row"><div class="leg-dot" style="background:#d94f4f;"></div> Tomatoes</div>
+        <div class="leg-row"><div class="leg-dot" style="background:#c44b8a;"></div> Pepper</div>
+        <div class="leg-row"><div class="leg-dot" style="background:#aaaaaa;"></div> Not specified</div>
+        <div style="margin-top:12px; font-size:0.72rem; color:var(--muted);">Marker size = no. of crops<br>Multi-crop farms are larger</div>
+        <div style="margin-top:10px;" class="info-box">Click any marker for full crop list &amp; farm details</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Key Findings Summary Table -->
+  <div class="card mb-24">
+    <div class="card-title">Key Findings at a Glance</div>
+    <table>
+      <thead>
+        <tr><th>Theme</th><th>Finding</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Crop Diversification</td><td>97.8% grow annual crops; Cassava grown by 93.5% of farms</td><td><span class="badge badge-partial">Moderate</span></td></tr>
+        <tr><td>Financial Inclusion</td><td>Only 7.6% have bank accounts; 48.9% use mobile money</td><td><span class="badge badge-no">Low</span></td></tr>
+        <tr><td>Loan Access</td><td>93.5% have no access to credit; avg loan only NLe 204</td><td><span class="badge badge-no">Critical Gap</span></td></tr>
+        <tr><td>Post-Harvest Storage</td><td>97.8% lack post-harvest storage facilities</td><td><span class="badge badge-no">Critical Gap</span></td></tr>
+        <tr><td>Training Received</td><td>Only 17.4% attended farming training; 9.8% hold a certificate</td><td><span class="badge badge-no">Low</span></td></tr>
+        <tr><td>Market Access</td><td>69% sell at local/town markets; 69% are within 5 km of market</td><td><span class="badge badge-partial">Moderate</span></td></tr>
+        <tr><td>Platform Readiness</td><td>93.5% willing to join a digital marketing platform</td><td><span class="badge badge-yes">High</span></td></tr>
+        <tr><td>Weed Management</td><td>89.1% practice weed control — mostly manual weeding</td><td><span class="badge badge-yes">Active</span></td></tr>
+        <tr><td>Agrochemical Use</td><td>0% use agrochemicals — fully organic by default</td><td><span class="badge badge-yes">Positive</span></td></tr>
+        <tr><td>Cooperative Membership</td><td>14.1% belong to farming cooperatives</td><td><span class="badge badge-no">Very Low</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════
+     DEMOGRAPHICS SECTION
+════════════════════════════════════ -->
+<section id="demographics" class="section">
+  <h2 class="section-title"><span class="icon">👥</span>Farmer Demographics</h2>
+
+  <div class="grid-3 mb-24">
+    <!-- Gender donut -->
+    <div class="card">
+      <div class="card-title">Gender Distribution</div>
+      <div class="chart-wrap">
+        <canvas id="genderChart"></canvas>
+        <div class="legend">
+          <div class="legend-item"><div class="legend-dot" style="background:#c8872a"></div> Male — 76 (82.6%)</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#68a57b"></div> Female — 15 (16.3%)</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#e8d9c8"></div> Not recorded — 1</div>
+        </div>
+      </div>
+      <div class="info-box">⚠️ Low female representation — only 17.2% women farmers surveyed. Gender-disaggregated programming recommended.</div>
+    </div>
+
+    <!-- Age distribution donut -->
+    <div class="card">
+      <div class="card-title">Age Distribution</div>
+      <div class="chart-wrap">
+        <canvas id="ageChart"></canvas>
+        <div class="legend" style="font-size:0.76rem;">
+          <div class="legend-item"><div class="legend-dot" style="background:#3d2b1f"></div>65+ — 4 (4.3%)</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#c8872a"></div>55–64 — 19 (20.7%)</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#4a7c59"></div>45–54 — 26 (28.3%)</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#5b9ecf"></div>35–44 — 22 (23.9%)</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#e8a94d"></div>25–34 — 17 (18.5%)</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#e8d9c8"></div>18–24 — 1 (1.1%)</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Marital status -->
+    <div class="card">
+      <div class="card-title">Marital Status</div>
+      <div class="bar-list">
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Married</span><span class="bar-val">84 (91.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:89.7%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Single</span><span class="bar-val">3 (3.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill blue" style="width:5.2%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Divorced</span><span class="bar-val">4 (4.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill rust" style="width:3.4%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Widowed</span><span class="bar-val">1 (1.7%)</span></div>
+          <div class="bar-track"><div class="bar-fill green" style="width:1.7%"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2 mb-24">
+    <!-- Education level -->
+    <div class="card">
+      <div class="card-title">Education Level</div>
+      <div class="bar-list">
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Illiterate</span><span class="bar-val">63 (68.5%)</span></div>
+          <div class="bar-track"><div class="bar-fill rust" style="width:65.5%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Secondary</span><span class="bar-val">23 (25.0%)</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:25.9%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Primary</span><span class="bar-val">3 (3.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill blue" style="width:5.2%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Informal</span><span class="bar-val">1 (1.7%)</span></div>
+          <div class="bar-track"><div class="bar-fill green" style="width:1.7%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">University</span><span class="bar-val">1 (1.7%)</span></div>
+          <div class="bar-track"><div class="bar-fill green" style="width:1.7%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Language + Decision role -->
+    <div class="card">
+      <div class="card-title">Language Preference</div>
+      <div class="bar-list mb-16">
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Temne</span><span class="bar-val">55 (93.5%)</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:93.5%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Mende</span><span class="bar-val">1 (1.7%)</span></div>
+          <div class="bar-track"><div class="bar-fill green" style="width:1.7%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Limba</span><span class="bar-val">1 (1.7%)</span></div>
+          <div class="bar-track"><div class="bar-fill rust" style="width:1.7%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Krio</span><span class="bar-val">1 (1.7%)</span></div>
+          <div class="bar-track"><div class="bar-fill blue" style="width:1.7%"></div></div>
+        </div>
+      </div>
+      <div class="card-title" style="margin-top:16px;">Household Decision Role</div>
+      <div class="bar-list">
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Shared decision-making</span><span class="bar-val">51 (87.9%)</span></div>
+          <div class="bar-track"><div class="bar-fill green" style="width:87.9%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Independent decisions</span><span class="bar-val">5 (5.4%)</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:6.9%"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════
+     FARMING SECTION
+════════════════════════════════════ -->
+<section id="farming" class="section">
+  <h2 class="section-title"><span class="icon">🌾</span>Farming Practices</h2>
+
+  <div class="grid-4 mb-24">
+    <div class="kpi-card">
+      <div class="kpi-icon">🌿</div>
+      <div class="kpi-val">100%</div>
+      <div class="kpi-label">Loamy Soil</div>
+      <div class="kpi-sub">All farms: good quality dark soil</div>
+    </div>
+    <div class="kpi-card green">
+      <div class="kpi-icon">🌾</div>
+      <div class="kpi-val">1–5ac</div>
+      <div class="kpi-label">Dominant Farm Size</div>
+      <div class="kpi-sub">70.7% of farms</div>
+    </div>
+    <div class="kpi-card sky">
+      <div class="kpi-icon">🚫</div>
+      <div class="kpi-val">0%</div>
+      <div class="kpi-label">Agrochemical Use</div>
+      <div class="kpi-sub">Organic by practice</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-icon">🧺</div>
+      <div class="kpi-val">1.7%</div>
+      <div class="kpi-label">Post-Harvest Storage</div>
+      <div class="kpi-sub">Critical infrastructure gap</div>
+    </div>
+  </div>
+
+  <div class="grid-2 mb-24">
+    <!-- Crop types chart -->
+    <div class="card">
+      <div class="card-title">Top Crops Grown (Multi-Response)</div>
+      <div class="bar-list">
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Cassava (all combinations)</span><span class="bar-val">55 (93.5%)</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:93.5%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Rice (all combinations)</span><span class="bar-val">17 (29.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill green" style="width:29.3%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Groundnuts</span><span class="bar-val">19 (20.7%)</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:13.8%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Corn/Maize</span><span class="bar-val">3 (3.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill blue" style="width:5.2%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Sweet Potatoes</span><span class="bar-val">3 (3.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill rust" style="width:5.2%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Benni (sesame)</span><span class="bar-val">3 (3.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill green" style="width:5.2%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Farm size & inputs -->
+    <div class="card">
+      <div class="card-title">Farm Size Distribution</div>
+      <div class="bar-list mb-16">
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">1–5 acres</span><span class="bar-val">41 (70.7%)</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:70.7%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Less than 1 acre</span><span class="bar-val">12 (13.0%)</span></div>
+          <div class="bar-track"><div class="bar-fill green" style="width:13.0%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">6–10 acres</span><span class="bar-val">4 (4.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill blue" style="width:3.4%"></div></div>
+        </div>
+      </div>
+      <div class="card-title" style="margin-top:16px;">Pest &amp; Weed Management</div>
+      <div class="yn-row">
+        <div class="yn-item">
+          <div class="yn-label">Weed Control (Yes 84.5% | No 15.5%)</div>
+          <div class="yn-bars">
+            <div class="yn-yes" style="width:84.5%">84.5% Yes</div>
+            <div class="yn-no">15.5% No</div>
+          </div>
+        </div>
+        <div class="yn-item">
+          <div class="yn-label">Pest Control (Yes 1.7% | No 98.3%)</div>
+          <div class="yn-bars">
+            <div class="yn-yes" style="width:1.7%"></div>
+            <div class="yn-no">98.3% No</div>
+          </div>
+        </div>
+        <div class="yn-item">
+          <div class="yn-label">Post-Harvest Storage (Yes 1.7% | No 98.3%)</div>
+          <div class="yn-bars">
+            <div class="yn-yes" style="width:1.7%"></div>
+            <div class="yn-no">98.3% No — critical gap</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Weed Control Method Breakdown</div>
+    <div class="bar-list">
+      <div class="bar-item">
+        <div class="bar-header"><span class="bar-label">Manual weeding</span><span class="bar-val">48 (82.8% of all / 98% of users)</span></div>
+        <div class="bar-track"><div class="bar-fill green" style="width:82.8%"></div></div>
+      </div>
+      <div class="bar-item">
+        <div class="bar-header"><span class="bar-label">Application of herbicide</span><span class="bar-val">1 (1.7%)</span></div>
+        <div class="bar-track"><div class="bar-fill rust" style="width:1.7%"></div></div>
+      </div>
+    </div>
+    <div class="info-box">🌿 All weed management is manual or herbicide-free. Zero agrochemical use across all 58 farms signals organic farming potential for premium market access.</div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════
+     FINANCE & MARKET SECTION
+════════════════════════════════════ -->
+<section id="finance" class="section">
+  <h2 class="section-title"><span class="icon">💰</span>Finance &amp; Market Access</h2>
+
+  <div class="grid-4 mb-24">
+    <div class="kpi-card">
+      <div class="kpi-icon">🏦</div>
+      <div class="kpi-val">7.6%</div>
+      <div class="kpi-label">Have Bank Account</div>
+      <div class="kpi-sub">Only 7 of 92</div>
+    </div>
+    <div class="kpi-card green">
+      <div class="kpi-icon">📲</div>
+      <div class="kpi-val">48.9%</div>
+      <div class="kpi-label">Mobile Money Users</div>
+      <div class="kpi-sub">Orange Money dominant</div>
+    </div>
+    <div class="kpi-card sky">
+      <div class="kpi-icon">🏪</div>
+      <div class="kpi-val">67.4%</div>
+      <div class="kpi-label">Sell at Local Market</div>
+      <div class="kpi-sub">Town/local market primary</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-icon">📏</div>
+      <div class="kpi-val">67.4%</div>
+      <div class="kpi-label">Within 5 km of Market</div>
+      <div class="kpi-sub">Good proximity</div>
+    </div>
+  </div>
+
+  <div class="grid-2 mb-24">
+    <!-- Financial inclusion -->
+    <div class="card">
+      <div class="card-title">Financial Inclusion Status</div>
+      <div class="yn-row">
+        <div class="yn-item">
+          <div class="yn-label">Bank Account (Yes 6.9% | No 93.1%)</div>
+          <div class="yn-bars">
+            <div class="yn-yes" style="width:6.9%"></div>
+            <div class="yn-no">93.1% unbanked</div>
+          </div>
+        </div>
+        <div class="yn-item">
+          <div class="yn-label">Mobile Money (Yes 44.8% | No 55.2%)</div>
+          <div class="yn-bars">
+            <div class="yn-yes" style="width:44.8%">48.9%</div>
+            <div class="yn-no">55.2% No</div>
+          </div>
+        </div>
+        <div class="yn-item">
+          <div class="yn-label">Loan Access (Yes 5.2% | No 93.5%)</div>
+          <div class="yn-bars">
+            <div class="yn-yes" style="width:5.2%"></div>
+            <div class="yn-no">93.5% — no credit access</div>
+          </div>
+        </div>
+        <div class="yn-item">
+          <div class="yn-label">Received Remittance (Yes 5.2% | No 93.5%)</div>
+          <div class="yn-bars">
+            <div class="yn-yes" style="width:5.2%"></div>
+            <div class="yn-no">93.5% No</div>
+          </div>
+        </div>
+      </div>
+      <div class="info-box">📱 Orange Money is the dominant mobile money platform (23 of 26 users). Targeted digital finance services via Orange should be the primary fintech channel.</div>
+    </div>
+
+    <!-- Market channels -->
+    <div class="card">
+      <div class="card-title">Where Farmers Sell</div>
+      <canvas id="marketChart" style="max-height:200px;"></canvas>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <!-- Distance to market -->
+    <div class="card">
+      <div class="card-title">Distance from Farm to Market</div>
+      <div class="bar-list">
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">0–5 km</span><span class="bar-val">52 (56.5%)</span></div>
+          <div class="bar-track"><div class="bar-fill green" style="width:69%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">6–10 km</span><span class="bar-val">19 (20.7%)</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:13.8%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">11–50 km</span><span class="bar-val">15 (16.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill blue" style="width:8.6%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">51–100 km</span><span class="bar-val">5 (5.4%)</span></div>
+          <div class="bar-track"><div class="bar-fill rust" style="width:6.9%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Consume only (no sell)</span><span class="bar-val">4 (4.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill rust" style="width:3.4%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Platform registration willingness -->
+    <div class="card">
+      <div class="card-title">Digital Platform Readiness</div>
+      <div class="chart-wrap" style="justify-content: center;">
+        <canvas id="platformChart" style="max-height:160px; max-width:160px;"></canvas>
+        <div class="legend">
+          <div class="legend-item"><div class="legend-dot" style="background:#4a7c59"></div>Willing — 55 (93.5%)</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#e8d9c8"></div>Not Willing — 3 (3.3%)</div>
+        </div>
+      </div>
+      <div class="info-box" style="margin-top:16px;">💡 Average willingness to pay: NLe 145/year. Strong market for a digital farm-to-market platform targeting these communities.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════
+     SUPPORT & ICT SECTION
+════════════════════════════════════ -->
+<section id="support" class="section">
+  <h2 class="section-title"><span class="icon">🤝</span>Support, Training &amp; ICT</h2>
+
+  <div class="grid-4 mb-24">
+    <div class="kpi-card">
+      <div class="kpi-icon">📚</div>
+      <div class="kpi-val">17.4%</div>
+      <div class="kpi-label">Training Attended</div>
+      <div class="kpi-sub">11 of 92 farmers</div>
+    </div>
+    <div class="kpi-card green">
+      <div class="kpi-icon">🏅</div>
+      <div class="kpi-val">9.8%</div>
+      <div class="kpi-label">Certificates Held</div>
+      <div class="kpi-sub">6 of 92 farmers</div>
+    </div>
+    <div class="kpi-card sky">
+      <div class="kpi-icon">🤝</div>
+      <div class="kpi-val">14.1%</div>
+      <div class="kpi-label">Cooperative Members</div>
+      <div class="kpi-sub">3 of 92 farmers</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-icon">📱</div>
+      <div class="kpi-val">46.7%</div>
+      <div class="kpi-label">Have a Phone</div>
+      <div class="kpi-sub">43 basic; 33 smart/feature</div>
+    </div>
+  </div>
+
+  <div class="grid-2 mb-24">
+    <!-- Phone type -->
+    <div class="card">
+      <div class="card-title">Phone Ownership &amp; Type</div>
+      <div class="bar-list">
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Basic phone (no internet)</span><span class="bar-val">43 (46.7%)</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:50%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Android smartphone</span><span class="bar-val">33 (35.9%)</span></div>
+          <div class="bar-track"><div class="bar-fill green" style="width:34.5%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">No phone</span><span class="bar-val">15 (16.3%)</span></div>
+          <div class="bar-track"><div class="bar-fill rust" style="width:12.1%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Feature phone (internet)</span><span class="bar-val">1 (1.7%)</span></div>
+          <div class="bar-track"><div class="bar-fill blue" style="width:1.7%"></div></div>
+        </div>
+      </div>
+      <div class="info-box">📞 Voice-based services are critical: only 35.5% have smartphones. USSD or IVR delivery is essential given the high illiteracy rate.</div>
+    </div>
+
+    <!-- Info preferences -->
+    <div class="card">
+      <div class="card-title">Information Farmers Want Most</div>
+      <div class="bar-list">
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Finance &amp; Market Price</span><span class="bar-val">79 (85.9%)*</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:85.9%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Farming Education</span><span class="bar-val">31 (53.4%)*</span></div>
+          <div class="bar-track"><div class="bar-fill green" style="width:53.4%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Farming Information</span><span class="bar-val">23 (39.7%)*</span></div>
+          <div class="bar-track"><div class="bar-fill blue" style="width:39.7%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Weather Reports</span><span class="bar-val">5 (8.6%)*</span></div>
+          <div class="bar-track"><div class="bar-fill rust" style="width:8.6%"></div></div>
+        </div>
+      </div>
+      <p style="font-size:0.72rem; color:var(--muted); margin-top:12px;">* Multi-response: categories summed from combined responses</p>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <!-- Training & cooperative -->
+    <div class="card">
+      <div class="card-title">Training, Certification &amp; Cooperative</div>
+      <div class="yn-row">
+        <div class="yn-item">
+          <div class="yn-label">Attended Training (Yes 19% | No 81%)</div>
+          <div class="yn-bars">
+            <div class="yn-yes" style="width:19%">17.4%</div>
+            <div class="yn-no">81% No</div>
+          </div>
+        </div>
+        <div class="yn-item">
+          <div class="yn-label">Holds Certificate (Yes 10.3% | No 89.7%)</div>
+          <div class="yn-bars">
+            <div class="yn-yes" style="width:10.3%"></div>
+            <div class="yn-no">89.7% No</div>
+          </div>
+        </div>
+        <div class="yn-item">
+          <div class="yn-label">Cooperative Member (Yes 5.2% | No 93.5%)</div>
+          <div class="yn-bars">
+            <div class="yn-yes" style="width:5.2%"></div>
+            <div class="yn-no">93.5% Not in cooperative</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Preferred communication -->
+    <div class="card">
+      <div class="card-title">Preferred Communication Mode</div>
+      <div class="bar-list">
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Voice call</span><span class="bar-val">Majority</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:80%"></div></div>
+        </div>
+        <div class="bar-item">
+          <div class="bar-header"><span class="bar-label">Farming Education (multi-response)</span><span class="bar-val">~50%</span></div>
+          <div class="bar-track"><div class="bar-fill green" style="width:50%"></div></div>
+        </div>
+      </div>
+      <div class="info-box" style="margin-top:16px;">
+        <strong>Key Recommendations</strong><br><br>
+        🔸 Deploy Temne-language voice-based advisory systems<br>
+        🔸 Establish FBO/cooperative groups to address collective action gaps<br>
+        🔸 Prioritize post-harvest storage infrastructure<br>
+        🔸 Orange Money-linked credit access schemes for the 93.5% credit-excluded<br>
+        🔸 Leverage organic farming status for premium market certification
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  2020 Consortium SL Ltd · Smallholder Farmer Baseline Survey · Sierra Leone · Data collected Oct 2025 – May 2026 via KoboToolbox · 58 respondents · Port Loko &amp; Tonkolili Districts
+</footer>
+
+<script>
+// ─── CHART DEFAULTS ───
+Chart.defaults.font.family = "'DM Sans', sans-serif";
+Chart.defaults.color = '#6b5c4e';
+
+const HARVEST = '#c8872a';
+const HARVEST_L = '#e8a94d';
+const LEAF = '#4a7c59';
+const LEAF_L = '#68a57b';
+const BLUE = '#5b9ecf';
+const SOIL = '#3d2b1f';
+const RUST = '#b05a2f';
+const BORDER = '#e8d9c8';
+
+// ─── GENDER DONUT ───
+new Chart(document.getElementById('genderChart'), {
+  type: 'doughnut',
+  data: {
+    labels: ['Male', 'Female', 'Not recorded'],
+    datasets: [{
+      data: [76, 15, 1],
+      backgroundColor: [HARVEST, LEAF_L, BORDER],
+      borderWidth: 2,
+      borderColor: '#fff'
+    }]
+  },
+  options: {
+    cutout: '68%',
+    plugins: { legend: { display: false } },
+    maintainAspectRatio: true,
+  }
+});
+
+// ─── AGE DONUT ───
+new Chart(document.getElementById('ageChart'), {
+  type: 'doughnut',
+  data: {
+    labels: ['65+', '55–64', '45–54', '35–44', '25–34', '18–24'],
+    datasets: [{
+      data: [4, 19, 26, 22, 17, 1],
+      backgroundColor: [SOIL, HARVEST, LEAF, BLUE, HARVEST_L, BORDER],
+      borderWidth: 2,
+      borderColor: '#fff'
+    }]
+  },
+  options: {
+    cutout: '68%',
+    plugins: { legend: { display: false } },
+    maintainAspectRatio: true,
+  }
+});
+
+// ─── MARKET BAR ───
+new Chart(document.getElementById('marketChart'), {
+  type: 'bar',
+  data: {
+    labels: ['Local + Farm Gate', 'Local market only', 'Local+FarmGate+Wholesale', 'Local+Wholesale', 'Farm gate only', "Don't sell"],
+    datasets: [{
+      data: [49, 20, 7, 6, 4, 2],
+      backgroundColor: [HARVEST, LEAF, BLUE, HARVEST_L, RUST, BORDER],
+      borderRadius: 6,
+    }]
+  },
+  options: {
+    indexAxis: 'y',
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { grid: { color: BORDER }, ticks: { font: { size: 11 } } },
+      y: { grid: { display: false }, ticks: { font: { size: 10 } } }
+    },
+    maintainAspectRatio: true,
+  }
+});
+
+// ─── PLATFORM DONUT ───
+new Chart(document.getElementById('platformChart'), {
+  type: 'doughnut',
+  data: {
+    labels: ['Willing', 'Not Willing'],
+    datasets: [{
+      data: [89, 3],
+      backgroundColor: [LEAF, BORDER],
+      borderWidth: 2,
+      borderColor: '#fff'
+    }]
+  },
+  options: {
+    cutout: '72%',
+    plugins: { legend: { display: false } },
+    maintainAspectRatio: true,
+  }
+});
+
+// ─── TAB NAVIGATION ───
+function showSection(id, el) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  el.classList.add('active');
+  if (id === 'overview' && !window._mapInit) { initMap(); }
+}
+
+// ─── FARM DATA (with parsed crop arrays) ───
+const FARMS = [{"name": "Mohamed Koroma", "lat": 8.46577, "lon": -12.541988, "district": "Port Loko", "crops": ["Rice", "Sweet Potato"], "farm_size": "Not recorded", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Abu Conteh", "lat": 8.468746, "lon": -12.545604, "district": "Port Loko", "crops": ["Cassava", "Rice"], "farm_size": "Not recorded", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Abu Conteh", "lat": 8.468047, "lon": -12.546415, "district": "Port Loko", "crops": ["Cassava", "Rice", "Maize/Corn", "Groundnuts"], "farm_size": "Not recorded", "gender": "Not recorded", "chiefdom": "Marampa Masimera"}, {"name": "Banguria Hissa", "lat": 8.474785, "lon": -12.542673, "district": "Port Loko", "crops": ["Rice"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Suibu Kamara", "lat": 8.458112, "lon": -12.530193, "district": "Port Loko", "crops": ["Not specified"], "farm_size": "Less than 1 acre", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Sorie Turay", "lat": 8.475237, "lon": -12.536667, "district": "Port Loko", "crops": ["Cassava", "Rice"], "farm_size": "Less than 1 acre", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Pa Kaprie Conteh", "lat": 8.47533, "lon": -12.536538, "district": "Port Loko", "crops": ["Not specified"], "farm_size": "Less than 1 acre", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Said Bangurie", "lat": 8.474303, "lon": -12.545307, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "Less than 1 acre", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Koroma Alpha", "lat": 8.501872, "lon": -12.133203, "district": "Port Loko", "crops": ["Cassava", "Rice"], "farm_size": "Less than 1 acre", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Saidu Turay", "lat": 8.472409, "lon": -12.723233, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Brima S. kalokoh", "lat": 8.478529, "lon": -12.710735, "district": "Port Loko", "crops": ["Cassava", "Rice", "Maize/Corn", "Groundnuts"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Sheik Ishmael", "lat": 8.454973, "lon": -12.669306, "district": "Port Loko", "crops": ["Cassava", "Groundnuts", "Sweet Potato"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Abdulai Gbla", "lat": 8.499072, "lon": -12.686674, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Momoh Bangura", "lat": 8.527172, "lon": -12.729277, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Mohamed Kamara", "lat": 8.527172, "lon": -12.729277, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Kabba Sesay", "lat": 8.5199, "lon": -12.717459, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "ADAMSAY CONTEH", "lat": 8.5199, "lon": -12.717459, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Female", "chiefdom": "Marampa Masimera"}, {"name": "Adama Koroma", "lat": 8.520598, "lon": -12.717195, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Female", "chiefdom": "Marampa Masimera"}, {"name": "Pa Alhaji Sesay", "lat": 8.519924, "lon": -12.717446, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Lansana K. Turay", "lat": 8.53791, "lon": -12.752491, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Sabu Turay", "lat": 8.538565, "lon": -12.752234, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Alimamy Manda Bangura", "lat": 8.546652, "lon": -12.691556, "district": "Port Loko", "crops": ["Cassava", "Rice", "Groundnuts", "Benni (Sesame)"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Santigie Kargbo", "lat": 8.537692, "lon": -12.723428, "district": "Port Loko", "crops": ["Cassava", "Rice"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Ibrahim Kargbo", "lat": 8.546652, "lon": -12.691556, "district": "Port Loko", "crops": ["Cassava", "Rice", "Benni (Sesame)"], "farm_size": "6-10 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Alfred Dumbuya", "lat": 8.545638, "lon": -12.702148, "district": "Port Loko", "crops": ["Cassava", "Groundnuts", "Sweet Potato", "Onions", "Tomatoes", "Pepper"], "farm_size": "Less than 1 acre", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Sulaiman Koroma", "lat": 8.542914, "lon": -12.715631, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Vidal Arthur Davies", "lat": 8.541633, "lon": -12.73257, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Osman S. Bangura", "lat": 8.488338, "lon": -12.533474, "district": "Port Loko", "crops": ["Cassava", "Rice"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Alie Mansaray", "lat": 8.488309, "lon": -12.533366, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "Less than 1 acre", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Gbontho Conteh", "lat": 8.517841, "lon": -12.529511, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Salieu Conteh", "lat": 8.517729, "lon": -12.52905, "district": "Port Loko", "crops": ["Cassava", "Rice", "Benni (Sesame)"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Pa Kaprie Koroma", "lat": 8.535433, "lon": -12.527178, "district": "Port Loko", "crops": ["Cassava", "Rice", "Groundnuts"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Abdulai Conteh", "lat": 8.526354, "lon": -12.506948, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "Less than 1 acre", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Abubakarr Kanu", "lat": 8.535482, "lon": -12.527171, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Abu Turay", "lat": 8.52707, "lon": -12.507649, "district": "Port Loko", "crops": ["Cassava", "Rice", "Groundnuts", "Pepper"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Pa Ibrahim Sankoh", "lat": 8.530133, "lon": -12.567516, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Sullay Conteh", "lat": 8.484527, "lon": -12.614451, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Abdul Karim Koroma", "lat": 8.498358, "lon": -12.601248, "district": "Port Loko", "crops": ["Cassava", "Rice"], "farm_size": "Less than 1 acre", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Abass Conteh", "lat": 8.527903, "lon": -12.646395, "district": "Port Loko", "crops": ["Cassava", "Rice", "Groundnuts", "Sweet Potato"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Mr Rashid Bangura", "lat": 8.483159, "lon": -12.590625, "district": "Tonkolili", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Yoni Mabanta"}, {"name": "Umaru Kabia", "lat": 8.437505, "lon": -12.604548, "district": "Tonkolili", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Yoni Mabanta"}, {"name": "Abdulai Thullah", "lat": 8.401094, "lon": -12.594683, "district": "Tonkolili", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Yoni Mabanta"}, {"name": "Chief pa Roke", "lat": 8.390939, "lon": -12.54629, "district": "Tonkolili", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Yoni Mabanta"}, {"name": "Sulaiman Issa Kamara", "lat": 8.412597, "lon": -12.56267, "district": "Tonkolili", "crops": ["Cassava"], "farm_size": "Less than 1 acre", "gender": "Male", "chiefdom": "Yoni Mabanta"}, {"name": "Saidu Sesay", "lat": 8.420901, "lon": -12.57343, "district": "Tonkolili", "crops": ["Cassava", "Rice", "Maize/Corn", "Benni (Sesame)"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Yoni Mabanta"}, {"name": "Pa Hassan Bangura", "lat": 8.42432, "lon": -12.54117, "district": "Tonkolili", "crops": ["Cassava"], "farm_size": "Less than 1 acre", "gender": "Male", "chiefdom": "Yoni Mabanta"}, {"name": "Mohamed Kalokoh", "lat": 8.450478, "lon": -12.531752, "district": "Tonkolili", "crops": ["Cassava", "Rice"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Yoni Mabanta"}, {"name": "Aminata Jalloh", "lat": 8.473533, "lon": -12.57404, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Female", "chiefdom": "Marampa Masimera"}, {"name": "Mohamed Sesay", "lat": 8.473528, "lon": -12.573914, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Isatu Kalokoh", "lat": 8.462627, "lon": -12.544614, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Female", "chiefdom": "Marampa Masimera"}, {"name": "Salamatu Kamara", "lat": 8.459214, "lon": -12.498919, "district": "Tonkolili", "crops": ["Cassava"], "farm_size": "Less than 1 acre", "gender": "Female", "chiefdom": "Yoni Mabanta"}, {"name": "Fatmata M. Dawo", "lat": 8.468268, "lon": -12.474776, "district": "Tonkolili", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Female", "chiefdom": "Yoni Mabanta"}, {"name": "Mamusu Kanu", "lat": 8.4825, "lon": -12.441031, "district": "Tonkolili", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Female", "chiefdom": "Yoni Mamailla"}, {"name": "Fatmata Kargbo", "lat": 8.405613, "lon": -12.654362, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Female", "chiefdom": "Marampa Masimera"}, {"name": "Fatmata Thorolley", "lat": 8.42737, "lon": -12.626326, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "6-10 acres", "gender": "Female", "chiefdom": "Marampa Masimera"}, {"name": "Mabinty Sesay", "lat": 8.400034, "lon": -12.624287, "district": "Tonkolili", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Female", "chiefdom": "Yoni Mabanta"}, {"name": "Abu Kanu", "lat": 8.622598, "lon": -12.461321, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Mariatu Kamara", "lat": 8.636283, "lon": -12.463195, "district": "Port Loko", "crops": ["Cassava", "Rice", "Maize/Corn", "Groundnuts"], "farm_size": "1-5 acres", "gender": "Female", "chiefdom": "Marampa Masimera"}, {"name": "Bobby Sesay", "lat": 8.636492, "lon": -12.46388, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Marampa Masimera"}, {"name": "Alpha Kanu", "lat": 8.418579, "lon": -12.681791, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Mabinty Bangura", "lat": 8.643519, "lon": -12.471421, "district": "Port Loko", "crops": ["Not specified"], "farm_size": "1-5 acres", "gender": "Female", "chiefdom": "Not specified"}, {"name": "Amidu Conteh", "lat": 8.404254, "lon": -12.688653, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Amidu Conteh", "lat": 8.404195, "lon": -12.688594, "district": "Port Loko", "crops": ["Not specified"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Not specified"}, {"name": "Hassan Bangura", "lat": 8.404188, "lon": -12.68865, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Alusine Bangura", "lat": 8.502116, "lon": -12.813539, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "6-10 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Sheik lamin Conteh", "lat": 8.504757, "lon": -12.81936, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "6-10 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Abu Koroma", "lat": 8.387808, "lon": -12.682732, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Kadrie Sesay", "lat": 8.515359, "lon": -12.79151, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Alusine Koroma", "lat": 8.480543, "lon": -12.764581, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "6-10 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Abu Kamara", "lat": 8.368138, "lon": -12.678982, "district": "Moyamba", "crops": ["Cassava"], "farm_size": "6-10 acres", "gender": "Male", "chiefdom": "Ribbi Bradford"}, {"name": "Bai Bangura", "lat": 8.370585, "lon": -12.678841, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Lamin Bundu", "lat": 8.527576, "lon": -12.799808, "district": "Port Loko", "crops": ["Cassava", "Rice"], "farm_size": "6-10 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Hassan Kanu", "lat": 8.445615, "lon": -12.786569, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Sembu Bangura", "lat": 8.438959, "lon": -12.78177, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Pa Santigie Koroma", "lat": 8.462869, "lon": -12.783581, "district": "Port Loko", "crops": ["Cassava", "Rice"], "farm_size": "6-10 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Alhaji Fofanah", "lat": 8.456857, "lon": -12.796869, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Issa Fofana", "lat": 8.461895, "lon": -12.797196, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Lansana Sesay", "lat": 8.516223, "lon": -12.806612, "district": "Port Loko", "crops": ["Cassava", "Rice"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Moses Koroma", "lat": 8.530888, "lon": -12.765253, "district": "Port Loko", "crops": ["Cassava", "Rice"], "farm_size": "6-10 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Lamin Conteh", "lat": 8.524296, "lon": -12.766278, "district": "Port Loko", "crops": ["Cassava", "Rice"], "farm_size": "11-20 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Kadiatu Kamara", "lat": 8.539488, "lon": -12.764819, "district": "Port Loko", "crops": ["Cassava", "Rice"], "farm_size": "Not recorded", "gender": "Female", "chiefdom": "Koya"}, {"name": "Mohamed Fofanah", "lat": 8.540277, "lon": -12.764883, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Amidu Sesay", "lat": 8.464287, "lon": -12.754305, "district": "Port Loko", "crops": ["Cassava", "Rice", "Groundnuts"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Kadiatu Kamara", "lat": 8.542631, "lon": -12.769835, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Female", "chiefdom": "Koya"}, {"name": "Muran Bangura", "lat": 8.536832, "lon": -12.771325, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "6-10 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Abdulai Kamara", "lat": 8.54601, "lon": -12.747003, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Kadiatu Kamara", "lat": 8.543804, "lon": -12.769568, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Female", "chiefdom": "Koya"}, {"name": "Ibrahim Fofana", "lat": 8.554247, "lon": -12.76619, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "6-10 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Brima Kanu", "lat": 8.54593, "lon": -12.776978, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}, {"name": "Abdul Sesay", "lat": 8.543658, "lon": -12.761609, "district": "Port Loko", "crops": ["Cassava"], "farm_size": "1-5 acres", "gender": "Male", "chiefdom": "Koya"}];
+
+// ─── COMMODITY COLOURS ───
+const CROP_COLORS = {
+  'Cassava':        '#c8872a',
+  'Rice':           '#4a7c59',
+  'Groundnuts':     '#b05a2f',
+  'Maize/Corn':     '#d4b800',
+  'Benni (Sesame)': '#8b6ba8',
+  'Sweet Potato':   '#e87d4d',
+  'Onions':         '#5b9ecf',
+  'Tomatoes':       '#d94f4f',
+  'Pepper':         '#c44b8a',
+  'Not specified':  '#aaaaaa'
+};
+
+// Primary colour = first recognized crop
+function primaryColor(crops) {
+  for (const c of crops) {
+    if (CROP_COLORS[c]) return CROP_COLORS[c];
+  }
+  return '#aaaaaa';
+}
+
+// Crop badge HTML
+function cropBadges(crops) {
+  return crops.map(c => {
+    const col = CROP_COLORS[c] || '#aaaaaa';
+    return `<span style="display:inline-block;padding:2px 7px;margin:2px;border-radius:12px;font-size:0.72rem;font-weight:600;background:${col}22;border:1px solid ${col};color:${col};">${c}</span>`;
+  }).join('');
+}
+
+let _map, _allMarkers = [];
+
+// ─── LEAFLET MAP INIT ───
+function initMap() {
+  window._mapInit = true;
+
+  _map = L.map('farmMap', { zoomControl: true, scrollWheelZoom: false });
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://openstreetmap.org">OpenStreetMap</a>',
+    maxZoom: 17
+  }).addTo(_map);
+
+  const bounds = [];
+
+  FARMS.forEach(f => {
+    const color = primaryColor(f.crops);
+    const size = Math.min(9 + f.crops.length * 3, 22); // bigger = more crops
+    const border = f.gender === 'Female' ? '2.5px dashed white' : '2px solid white';
+
+    const icon = L.divIcon({
+      className: '',
+      html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${color};border:${border};box-shadow:0 1px 5px rgba(0,0,0,0.35);"></div>`,
+      iconSize: [size, size], iconAnchor: [size/2, size/2]
+    });
+
+    const marker = L.marker([f.lat, f.lon], { icon });
+    marker.bindPopup(`
+      <div style="min-width:190px; line-height:1.7; font-family:'DM Sans',sans-serif;">
+        <b style="font-family:'Syne',sans-serif; font-size:0.9rem; color:#3d2b1f;">${f.name}</b><br>
+        <span style="font-size:0.76rem; color:#6b5c4e;">
+          📍 ${f.chiefdom}, ${f.district}<br>
+          📐 ${f.farm_size} &nbsp;|&nbsp; 👤 ${f.gender}
+        </span>
+        <div style="margin-top:6px;">${cropBadges(f.crops)}</div>
+      </div>
+    `, { maxWidth: 240 });
+
+    marker.addTo(_map);
+    marker._farmData = f;
+    _allMarkers.push(marker);
+    bounds.push([f.lat, f.lon]);
+  });
+
+  if (bounds.length) _map.fitBounds(bounds, { padding: [30, 30] });
+}
+
+// ─── CROP FILTER ───
+function filterCrop(crop, btn) {
+  document.querySelectorAll('.crop-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+
+  _allMarkers.forEach(m => {
+    const farms = m._farmData;
+    const show = crop === 'all' || farms.crops.includes(crop);
+    if (show) { if (!_map.hasLayer(m)) m.addTo(_map); }
+    else { if (_map.hasLayer(m)) _map.removeLayer(m); }
+  });
+}
+
+window.addEventListener('load', () => { setTimeout(initMap, 100); });
+</script>
+</body>
+</html>
